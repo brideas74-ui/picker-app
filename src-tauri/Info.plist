@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>NSMicrophoneUsageDescription</key><string>Picker uses the microphone when you hold the button to talk.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Picker looks for your Picker device on the local network.</string>
+<key>NSAppleEventsUsageDescription</key><string>The Picker agent carries out the actions you ask for.</string>
+</dict></plist>

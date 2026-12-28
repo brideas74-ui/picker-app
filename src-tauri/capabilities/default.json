@@ -1,0 +1,8 @@
+{
+  "identifier": "app",
+  "description": "What the built-in screens may ask the program to do. No website has any of this.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "allow-agent-info", "allow-agent-set", "allow-agent-host", "allow-agent-job",
+    "allow-agent-picker", "allow-groq-open", "allow-groq-save", "allow-groq-status", "allow-groq-forget", "allow-groq-chat",
+    "allow-groq-stt", "allow-site", "allow-site-upload", "allow-site-download", "allow-site-address", "allow-open-browser-login"]
+}

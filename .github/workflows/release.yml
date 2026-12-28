@@ -1,0 +1,53 @@
+name: release
+# Actions > release > Run workflow. Raise "version" in src-tauri/tauri.conf.json first for every new release.
+on: { workflow_dispatch: }
+permissions: { contents: write }
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      max-parallel: 1        # one at a time, so latest.json is not overwritten
+      matrix:
+        include:
+          - { os: windows-latest,  triple: x86_64-pc-windows-msvc }
+          - { os: macos-latest,    triple: aarch64-apple-darwin }
+          - { os: macos-15-intel,  triple: x86_64-apple-darwin }
+          - { os: ubuntu-22.04,    triple: x86_64-unknown-linux-gnu }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12' }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev patchelf
+      - name: Pack the agent into one program
+        shell: bash
+        run: |
+          pip install pynput pyinstaller
+          sep=':'; extra=''
+          # pynput picks its backend at run time, so name it here (the build machine has no screen)
+          if [ "$RUNNER_OS" = Windows ]; then sep=';'; extra="--add-data agent/screen_ocr.ps1;. --add-data agent/ui_click.ps1;. --add-data agent/numbers_overlay.py;. --hidden-import tkinter --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32"; fi
+          if [ "$RUNNER_OS" = Linux ]; then pip install pillow; extra="--collect-submodules PIL --collect-submodules Xlib --hidden-import pynput.keyboard._xorg --hidden-import pynput.mouse._xorg --hidden-import pynput._util.xorg"; fi
+          if [ "$RUNNER_OS" = macOS ]; then extra="--hidden-import pynput.keyboard._darwin --hidden-import pynput.mouse._darwin"; fi
+          pyinstaller --onefile --name picker-agent $extra --distpath dist-agent agent/picker_agent.py
+          mkdir -p src-tauri/binaries
+          exe=''; [ "$RUNNER_OS" = Windows ] && exe='.exe'
+          cp "dist-agent/picker-agent$exe" "src-tauri/binaries/picker-agent-${{ matrix.triple }}$exe"
+      - run: npm install
+      - run: node set-release.mjs
+        env: { PUBKEY: '${{ vars.TAURI_PUBKEY }}', REPO: '${{ github.repository }}' }
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: v__VERSION__
+          releaseName: Picker __VERSION__
+          releaseDraft: false
+          updaterJsonPreferNsis: true
