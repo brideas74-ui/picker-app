@@ -55,6 +55,26 @@ pub fn stop(app: &AppHandle) {
     }
 }
 
+// Emergency stop: ends the agent and everything it started, at once. It stays off until turned on again.
+pub fn emergency(app: &AppHandle) {
+    let pid = app.state::<Agent>().0.lock().unwrap().child.as_ref().map(|c| c.id().to_string());
+    if let Some(pid) = pid {
+        // the packed agent runs as a child of the program we started, so end the whole family
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let _ = Command::new("taskkill").args(["/T", "/F", "/PID", pid.as_str()]).creation_flags(0x0800_0000).status();
+        }
+        #[cfg(not(windows))]
+        { let _ = Command::new("pkill").args(["-KILL", "-P", pid.as_str()]).status(); }
+        if let Some(c) = app.state::<Agent>().0.lock().unwrap().child.as_mut() { let _ = c.kill(); }
+    }
+    let mut s = settings(app);
+    s.on = false;
+    save(app, &s);
+    stop(app);
+}
+
 fn start(app: &AppHandle) -> Result<(), String> {
     stop(app);
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;

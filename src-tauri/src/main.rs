@@ -9,6 +9,8 @@ mod secret;
 mod site;
 
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
@@ -38,18 +40,70 @@ fn mini(window: tauri::WebviewWindow, on: bool) -> Result<(), String> {
     window.set_always_on_top(on).map_err(e)
 }
 
+// the buttons of the app's own title bar
+#[tauri::command]
+fn win(window: tauri::WebviewWindow, a: String) -> Result<(), String> {
+    match a.as_str() {
+        "drag" => window.start_dragging(),
+        "min" => window.minimize(),
+        "max" => if window.is_maximized().unwrap_or(false) { window.unmaximize() } else { window.maximize() },
+        "close" => window.close(),
+        _ => Ok(()),
+    }.map_err(|e| e.to_string())
+}
+
+#[derive(Default)]
+struct Keys(std::sync::Mutex<Vec<Shortcut>>);
+
+// registers the four shortcuts the page asks for; an empty list only lets go of them (while choosing new ones)
+#[tauri::command]
+fn shortcuts(app: tauri::AppHandle, list: Vec<String>) -> Result<(), String> {
+    let new = list.iter().map(|k| k.parse::<Shortcut>().map_err(|_| format!("Not a shortcut: {k}"))).collect::<Result<Vec<_>, _>>()?;
+    if !new.is_empty() && new.len() != 4 { return Err("Four shortcuts are needed".into()) }
+    let _ = app.global_shortcut().unregister_all();
+    let mut taken = Vec::new();
+    for (i, k) in new.iter().enumerate() {
+        if app.global_shortcut().register(*k).is_err() { taken.push(list[i].clone()); }
+    }
+    *app.state::<Keys>().0.lock().unwrap() = new;
+    if taken.is_empty() { Ok(()) } else { Err(format!("Another program uses: {}", taken.join(", "))) }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.set_focus(); }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        // work from any program: Ctrl+Shift+Space talks (hold), E explains and Y translates the copied text
+        .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, key, event| {
+            let Some(w) = app.get_webview_window("main") else { return };
+            let down = event.state == ShortcutState::Pressed;
+            // which of the person's four shortcuts was it: talk, explain, translate or stop
+            let Some(i) = app.state::<Keys>().0.lock().unwrap().iter().position(|k| k == key) else { return };
+            if i == 3 {
+                if down {
+                    agent::emergency(app);
+                    let _ = w.eval("window.pickerEmergency&&pickerEmergency()");
+                }
+            } else if i == 0 {
+                let _ = w.eval(&format!("window.pickerTalk&&pickerTalk({down})"));
+            } else if down {
+                let Ok(text) = app.clipboard().read_text() else { return };
+                let Ok(text) = serde_json::to_string(&text) else { return };
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+                let _ = w.eval(&format!("window.pickerClip&&pickerClip({},{text})", i == 2));
+            }
+        }).build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(agent::Agent::default())
+        .manage(Keys::default())
         .invoke_handler(tauri::generate_handler![agent::agent_info, agent::agent_set, agent::agent_host, agent::agent_job,
             agent::agent_picker, ai::groq_open, ai::groq_save, ai::groq_status, ai::groq_forget, ai::groq_chat, ai::groq_stt,
-            site::site, site::site_upload, site::site_download, site::site_address, site::site_tts, mini, site::open_browser_login])
+            site::site, site::site_upload, site::site_download, site::site_address, site::site_tts, mini, win, shortcuts, site::open_browser_login])
         .setup(|app| {
             let handle = app.handle().clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -62,6 +116,7 @@ fn main() {
                     if url.scheme() == "https" { let _ = handle.opener().open_url(url.as_str(), None::<&str>); }
                     false
                 })
+                .decorations(false) // the page draws its own title bar
                 .disable_drag_drop_handler() // so files can be dropped on the Files tab
                 .build()?;
             agent::autostart(app.handle());

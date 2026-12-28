@@ -8,6 +8,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-global-shortcut = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
@@ -24,8 +26,8 @@ keyring = { version = "3", features = ["apple-native"] }
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "vendored"] }
 
 [profile.release]
-codegen-units = 1
-lto = true
-opt-level = "s"
+codegen-units = 16
+lto = false
+opt-level = 2
 panic = "abort"
 strip = true
